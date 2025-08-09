@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DocuBot – Chat with Your PDF</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <!-- ===== Header ===== -->
+    <header class="header">
+      <h1>🤖 DocuBot - Turn PDFs into Smart Conversations</h1>
+      <button id="themeToggle">🌙</button>
+    </header>
+
+    <!-- ===== Main Container ===== -->
+    <main class="container">
+      <!-- ===== PDF Upload & Preview Panel ===== -->
+      <div class="left-pane">
+        <h2>📄 PDF Preview</h2>
+        <div id="uploadZone">
+          <p>Drag & drop your PDF here or click to browse</p>
+          <input type="file" id="pdfInput" accept=".pdf" hidden />
+        </div>
+        <div class="status" id="pdfStatus">No file selected</div>
+        <iframe
+          id="pdfViewer"
+          width="100%"
+          height="100%"
+          style="border: none"
+        ></iframe>
+        <!-- ADDED: View Full PDF Button -->
+        <button id="viewFullBtn" class="hidden">View Full PDF</button>
+      </div>
+
+      <!-- ===== Chat Panel ===== -->
+      <div class="right-pane">
+        <h2>💬 Chat with Your PDF</h2>
+        <div class="chat-box" id="chatBox"></div>
+
+        <!-- Sticky Chat Input -->
+        <div class="chat-input">
+          <input type="text" id="userInput" placeholder="Ask your PDF..." />
+          <button onclick="sendMessage()">Send</button>
+          <button onclick="clearChat()" title="Clear Chat">🗑️</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- ===== PDF Full-Screen Modal ===== -->
+    <div id="pdfModal" class="modal hidden">
+      <div class="modal-content">
+        <button id="closeModal">✖</button>
+        <iframe
+          id="fullPdfViewer"
+          width="100%"
+          height="100%"
+          style="border: none"
+        ></iframe>
+      </div>
+    </div>
+
+    <!-- ===== Footer ===== -->
+    <footer class="footer">© 2025 DocuBot – Built with Flask & AI</footer>
+
+    <!-- ===== Script ===== -->
+    <script>
+      const chatBox = document.getElementById("chatBox");
+      const pdfStatus = document.getElementById("pdfStatus");
+      const pdfInput = document.getElementById("pdfInput");
+      const uploadZone = document.getElementById("uploadZone");
+      const viewFullBtn = document.getElementById("viewFullBtn");
+      const pdfModal = document.getElementById("pdfModal");
+      const closeModal = document.getElementById("closeModal");
+      let uploadedFilename = "";
+
+      // Theme toggle
+      document.getElementById("themeToggle").addEventListener("click", () => {
+        document.body.classList.toggle("dark");
+      });
+
+      // Drag & drop PDF upload
+      uploadZone.addEventListener("click", () => pdfInput.click());
+      uploadZone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        uploadZone.classList.add("drag-over");
+      });
+      uploadZone.addEventListener("dragleave", () =>
+        uploadZone.classList.remove("drag-over")
+      );
+      uploadZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        uploadZone.classList.remove("drag-over");
+        const file = e.dataTransfer.files[0];
+        if (file) handlePDFUpload(file);
+      });
+      pdfInput.addEventListener("change", (e) => {
+        const file = e.target.files[0];
+        if (file) handlePDFUpload(file);
+      });
+
+      async function handlePDFUpload(file) {
+        pdfStatus.textContent = "📄 Uploading and processing PDF...";
+        const formData = new FormData();
+        formData.append("pdf", file);
+
+        try {
+          const response = await fetch("/upload", {
+            method: "POST",
+            body: formData,
+          });
+          if (response.ok) {
+            const data = await response.json();
+            uploadedFilename = data.filename;
+            document.getElementById(
+              "pdfViewer"
+            ).src = `/uploads/${uploadedFilename}`;
+            document.getElementById(
+              "fullPdfViewer"
+            ).src = `/uploads/${uploadedFilename}`;
+            pdfStatus.textContent = `✅ PDF uploaded: ${file.name}`;
+            viewFullBtn.classList.remove("hidden"); // Show button
+          } else {
+            pdfStatus.textContent = "❌ Upload failed.";
+          }
+        } catch {
+          pdfStatus.textContent = "❌ Server error during upload.";
+        }
+      }
+
+      async function sendMessage() {
+        const input = document.getElementById("userInput");
+        const msg = input.value.trim();
+        if (!msg) return;
+
+        appendMessage("user", `🧑‍💻 ${msg}`);
+        input.value = "";
+
+        showThinking();
+        try {
+          const response = await fetch("/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message: msg }),
+          });
+
+          const data = await response.json();
+          removeThinking();
+
+          if (response.ok) {
+            appendMessage("bot", "🤖 " + data.response);
+          } else {
+            appendMessage("bot error", `⚠️ ${data.response}`);
+          }
+        } catch {
+          removeThinking();
+          appendMessage("bot error", "⚠️ Server error occurred.");
+        }
+      }
+
+      function appendMessage(type, text) {
+        const msgDiv = document.createElement("div");
+        msgDiv.className = `msg ${type}`;
+        msgDiv.textContent = text;
+        chatBox.appendChild(msgDiv);
+        chatBox.scrollTop = chatBox.scrollHeight;
+      }
+
+      function clearChat() {
+        chatBox.innerHTML = "";
+      }
+
+      function showThinking() {
+        const thinkingDiv = document.createElement("div");
+        thinkingDiv.className = "msg bot thinking";
+        thinkingDiv.id = "thinking";
+        thinkingDiv.innerHTML = "<span></span><span></span><span></span>";
+        chatBox.appendChild(thinkingDiv);
+        chatBox.scrollTop = chatBox.scrollHeight;
+      }
+
+      function removeThinking() {
+        document.getElementById("thinking")?.remove();
+      }
+
+      // View Full PDF Modal Logic
+      viewFullBtn.addEventListener("click", () => {
+        pdfModal.classList.remove("hidden");
+      });
+
+      closeModal.addEventListener("click", () => {
+        pdfModal.classList.add("hidden");
+      });
+    </script>
+  </body>
+</html>
